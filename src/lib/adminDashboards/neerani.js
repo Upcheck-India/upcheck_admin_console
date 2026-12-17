@@ -18,7 +18,8 @@ export function neeraniConfigured() {
 
 export async function neeraniCall(method, upstreamPath, { query, body } = {}) {
   if (!neeraniConfigured()) throw new NeeraniError('Neerani is not configured on this server', 503);
-  const base = process.env.NEERANI_API_URL.replace(/\/$/, '');
+  const base = process.env.NEERANI_API_URL.trim().replace(/\/+$/, '');
+  const key = process.env.NEERANI_ADMIN_KEY.trim();
   const qs = query && [...query.keys()].length ? `?${query.toString()}` : '';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25000);
@@ -26,7 +27,7 @@ export async function neeraniCall(method, upstreamPath, { query, body } = {}) {
     const res = await fetch(`${base}/${upstreamPath}${qs}`, {
       method,
       headers: {
-        'x-admin-key': process.env.NEERANI_ADMIN_KEY,
+        'x-admin-key': key,
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -43,6 +44,8 @@ export async function neeraniCall(method, upstreamPath, { query, body } = {}) {
     if (!res.ok) {
       // Pass the backend's own message through, never the key or a raw body.
       const msg = Array.isArray(parsed?.message) ? parsed.message.join(', ') : parsed?.message;
+      // Logged without the key, so a misrouted call (wrong host, bad URL) is diagnosable.
+      console.error(`neerani upstream ${method} ${upstreamPath} -> ${res.status}`);
       // A 401 from Neerani means OUR key is wrong, not that the ERP user's session is bad.
       throw new NeeraniError(res.status === 401 ? 'Neerani rejected the ERP service key' : msg || `Neerani returned ${res.status}`, res.status === 401 ? 502 : res.status);
     }
