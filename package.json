@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:recurrence": "node scripts/test-recurrence.js"
+    "test:recurrence": "node scripts/test-recurrence.js",
+    "test:admin-dashboards": "node --test scripts/test-admin-dashboards.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
