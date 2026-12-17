@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BODY_BUILDERS,
   CODE_MAX_ATTEMPTS,
   applyRedaction,
   codeMatches,
@@ -65,7 +66,7 @@ test('allowlist: known routes match, unknown and traversal do not', () => {
   assert.equal(matchNeeraniRoute('GET', ['prices']).upstream, 'india/price-feeds');
   assert.equal(matchNeeraniRoute('POST', ['users', U, 'suspend']).need, 'write');
   assert.equal(matchNeeraniRoute('GET', ['farms', U]).sudo, true);
-  assert.equal(matchNeeraniRoute('GET', ['feedback']), null); // not exposed
+  assert.equal(matchNeeraniRoute('GET', ['feedback', 'export']), null); // not exposed
   assert.equal(matchNeeraniRoute('DELETE', ['users', U]), null); // no such action
   assert.equal(matchNeeraniRoute('GET', ['users', '..', 'feedback']), null);
   assert.equal(matchNeeraniRoute('GET', ['users', 'not-a-uuid']), null);
@@ -168,4 +169,49 @@ test('sudo window expires', () => {
   assert.ok(sudoActive({ sudoExpiresAt: new Date(now + 1000) }, now));
   assert.ok(!sudoActive({ sudoExpiresAt: new Date(now - 1) }, now));
   assert.ok(!sudoActive(null, now));
+});
+
+test('support inbox routes: read for list/detail/notes, write+sudo for reply and notes', () => {
+  assert.equal(matchNeeraniRoute('GET', ['feedback']).redact, 'feedbackList');
+  assert.equal(matchNeeraniRoute('GET', ['feedback', U]).redact, 'feedbackDetail');
+  assert.equal(matchNeeraniRoute('GET', ['feedback', U, 'notes']).need, 'read');
+  const upd = matchNeeraniRoute('PATCH', ['feedback', U]);
+  assert.equal(upd.need, 'write'); assert.equal(upd.sudo, true); assert.equal(upd.body, 'feedbackUpdate');
+  const note = matchNeeraniRoute('POST', ['feedback', U, 'notes']);
+  assert.equal(note.need, 'write'); assert.equal(note.sudo, true);
+  assert.equal(matchNeeraniRoute('GET', ['analytics']).upstream, 'admin/analytics');
+  assert.equal(matchNeeraniRoute('DELETE', ['feedback', U]), null);
+});
+
+test('feedback photos are stripped unless elevated', () => {
+  const r = { id: 'f', message: 'hi', attachmentPaths: ['a', 'b'], attachmentUrls: ['u1', 'u2'], attachmentThumbUrls: ['t1', 't2'] };
+  const out = applyRedaction('feedbackDetail', r, false).data;
+  assert.deepEqual(out.attachmentUrls, []);
+  assert.equal(out.attachmentCount, 2);
+  assert.equal('attachmentPaths' in out, false);
+  assert.equal(out.message, 'hi');
+  assert.deepEqual(applyRedaction('feedbackDetail', r, true).data.attachmentUrls, ['u1', 'u2']);
+});
+
+test('feedback bodies: allowlisted, attribution from the ERP session', () => {
+  const user = { firstName: 'Asha', lastName: 'K', username: 'asha' };
+  const u = BODY_BUILDERS.feedbackUpdate({ status: 'done', adminResponse: 'Fixed', respondedBy: 'someone else', userId: 'x' }, user);
+  assert.deepEqual(u.value, { status: 'done', adminResponse: 'Fixed', respondedBy: 'Asha K' });
+  assert.ok(BODY_BUILDERS.feedbackUpdate({ status: 'bogus' }, user).error);
+  assert.ok(BODY_BUILDERS.feedbackUpdate({}, user).error);
+  assert.deepEqual(BODY_BUILDERS.feedbackUpdate({ assignee: null }, user).value, { assignee: '' });
+  const n = BODY_BUILDERS.feedbackNote({ note: '  checked logs ', author: 'fake' }, { username: 'asha' });
+  assert.deepEqual(n.value, { note: 'checked logs', author: 'asha' });
+  assert.ok(BODY_BUILDERS.feedbackNote({ note: '   ' }, user).error);
+});
+
+test('feedback rows never carry unknown fields such as a user relation', () => {
+  const r = { id: 'f', message: 'm', user: { email: 'x@y.z', passwordHash: 'h' }, farm: { name: 'F' }, attachmentPaths: [] };
+  for (const elevated of [false, true]) {
+    const d = applyRedaction('feedbackDetail', r, elevated).data;
+    assert.equal('user' in d, false);
+    assert.equal('farm' in d, false);
+    const l = applyRedaction('feedbackList', [r], elevated).data[0];
+    assert.equal('user' in l, false);
+  }
 });

@@ -109,6 +109,14 @@ const ROUTES = [
   // prices (upstream path is /india/price-feeds)
   { method: 'GET', re: /^prices$/, need: 'read', sudo: false, upstream: 'india/price-feeds' },
   { method: 'POST', re: /^prices$/, need: 'write', sudo: true, audit: true, upstream: 'india/price-feeds' },
+  // PostHog read-out + analytics consent coverage (aggregates only)
+  { method: 'GET', re: /^analytics$/, need: 'read', sudo: false },
+  // support inbox (farmer feedback). Photos only when elevated; replies and notes are writes.
+  { method: 'GET', re: /^feedback$/, need: 'read', sudo: false, redact: 'feedbackList' },
+  { method: 'GET', re: new RegExp(`^feedback/${UUID}$`), need: 'read', sudo: false, redact: 'feedbackDetail' },
+  { method: 'GET', re: new RegExp(`^feedback/${UUID}/notes$`), need: 'read', sudo: false },
+  { method: 'PATCH', re: new RegExp(`^feedback/${UUID}$`), need: 'write', sudo: true, audit: true, body: 'feedbackUpdate' },
+  { method: 'POST', re: new RegExp(`^feedback/${UUID}/notes$`), need: 'write', sudo: true, audit: true, body: 'feedbackNote' },
 ];
 
 /** `segments` is the catch-all path. Returns the matching rule plus the upstream path, or null. */
@@ -165,10 +173,72 @@ export const REDACTORS = {
       deletedAt: f.deletedAt ?? null,
     })),
   }),
+  // Message text is what support needs to read; the photos are not.
+  feedbackList: (rows) => (Array.isArray(rows) ? rows.map(stripPhotos) : rows),
+  feedbackDetail: (r) => stripPhotos(r),
+};
+
+const FEEDBACK_FIELDS = [
+  'id', 'userId', 'farmId', 'category', 'subject', 'message', 'status', 'adminResponse', 'respondedAt',
+  'respondedBy', 'assignee', 'createdAt', 'updatedAt', 'attachmentPaths', 'attachmentUrls', 'attachmentThumbUrls',
+  'appVersion', 'platform',
+];
+
+function pickFeedback(r) {
+  if (!r || typeof r !== 'object') return r;
+  const out = {};
+  for (const k of FEEDBACK_FIELDS) if (k in r) out[k] = r[k];
+  return out;
+}
+
+function stripPhotos(r) {
+  if (!r || typeof r !== 'object') return r;
+  const { attachmentUrls, attachmentThumbUrls, attachmentPaths, ...rest } = r;
+  return { ...rest, attachmentCount: (attachmentPaths ?? attachmentUrls ?? []).length, attachmentUrls: [], attachmentThumbUrls: [] };
+}
+
+export const FEEDBACK_STATUSES = ['new', 'seen', 'in_review', 'done', 'closed'];
+
+const staffName = (user) =>
+  [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.username || user?.email || 'ERP staff';
+
+/**
+ * Request bodies the app may send are rebuilt here from an allowlist, and
+ * attribution (who replied, who wrote the note) always comes from the ERP
+ * session, never from the app. Returns { error } or { value }.
+ */
+export const BODY_BUILDERS = {
+  feedbackUpdate: (body, user) => {
+    const out = {};
+    if (body?.status !== undefined) {
+      if (!FEEDBACK_STATUSES.includes(body.status)) return { error: 'Unknown status' };
+      out.status = body.status;
+    }
+    if (body?.adminResponse !== undefined) {
+      if (typeof body.adminResponse !== 'string' || body.adminResponse.length > 4000) return { error: 'Reply must be text, at most 4000 characters' };
+      out.adminResponse = body.adminResponse;
+      out.respondedBy = staffName(user);
+    }
+    if (body?.assignee !== undefined) {
+      if (body.assignee !== null && (typeof body.assignee !== 'string' || body.assignee.length > 120)) return { error: 'Bad assignee' };
+      out.assignee = body.assignee ?? '';
+    }
+    if (!Object.keys(out).length) return { error: 'Nothing to change' };
+    return { value: out };
+  },
+  feedbackNote: (body, user) => {
+    const note = typeof body?.note === 'string' ? body.note.trim() : '';
+    if (!note || note.length > 2000) return { error: 'Note must be 1 to 2000 characters' };
+    return { value: { note, author: staffName(user) } };
+  },
 };
 
 /** Non-elevated callers get the redacted shape; elevated callers get the upstream payload as is. */
 export function applyRedaction(kind, data, elevated) {
+  // Feedback is always reduced to known fields, elevated or not, so a future
+  // relation on the backend (user, farm) cannot pass through by accident.
+  if (kind === 'feedbackList' && Array.isArray(data)) data = data.map(pickFeedback);
+  if (kind === 'feedbackDetail') data = pickFeedback(data);
   if (!kind || elevated) return { data, redacted: false };
   const fn = REDACTORS[kind];
   return fn ? { data: fn(data), redacted: true } : { data, redacted: false };

@@ -10,13 +10,13 @@
 // anything but a bad ERP session: the app signs the user out on 401.
 
 import { audit, authenticate, json, levelFor } from '../../../../../lib/adminDashboards/access.js';
-import { applyRedaction, isPhoneProbe, levelAtLeast, matchNeeraniRoute } from '../../../../../lib/adminDashboards/core.js';
+import { BODY_BUILDERS, applyRedaction, isPhoneProbe, levelAtLeast, matchNeeraniRoute } from '../../../../../lib/adminDashboards/core.js';
 import { NeeraniError, neeraniCall } from '../../../../../lib/adminDashboards/neerani.js';
 import { getSudo } from '../../../../../lib/adminDashboards/sudo.js';
 
 const DASHBOARD = 'neerani';
 // Only these query params are forwarded; anything else is dropped.
-const QUERY_ALLOW = ['q', 'status', 'page', 'limit', 'includeDeleted', 'region'];
+const QUERY_ALLOW = ['q', 'status', 'page', 'limit', 'includeDeleted', 'region', 'category', 'offset'];
 
 async function handle(request, { params }, method) {
   const auth = await authenticate(request);
@@ -48,6 +48,11 @@ async function handle(request, { params }, method) {
   let body;
   if (method === 'POST' || method === 'PATCH') {
     body = await request.json().catch(() => undefined);
+    if (route.body) {
+      const built = BODY_BUILDERS[route.body](body, user);
+      if (built.error) return json({ error: built.error }, 400);
+      body = built.value;
+    }
   }
 
   try {
