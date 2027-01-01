@@ -17,7 +17,7 @@ export function getClient() {
       redirect_uris: [process.env.WORKSPACE_OIDC_REDIRECT_URI],
       response_types: ['code'],
       token_endpoint_auth_method: 'client_secret_basic',
-      id_token_signed_response_alg: 'RS256',
+      id_token_signed_response_alg: process.env.WORKSPACE_OIDC_ID_TOKEN_ALG || 'ES256', // Upcheck Identity signs ID tokens with ES256 only
     })).catch((e) => { clientP = null; throw e; });
   }
   return clientP;

@@ -77,3 +77,8 @@ test('isStrong requires mfa amr and recent auth_time', () => {
   assert.equal(isStrong({ amr: ['mfa'], auth_time: at - 4000 }, { now, maxAgeMs: 900e3 }).ok, false);
   assert.equal(isStrong({ amr: ['pwd', 'mfa'], auth_time: at - 60 }, { now, maxAgeMs: 900e3 }).ok, true);
 });
+
+import { readFileSync } from 'node:fs';
+test('OIDC client expects ES256 ID tokens (Upcheck Identity signs with ES256 only)', () => {
+  assert.match(readFileSync(new URL('../src/lib/workspace/oidc.js', import.meta.url), 'utf8'), /\|\| 'ES256'/);
+});
