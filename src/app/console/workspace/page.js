@@ -122,6 +122,17 @@ function WorkspaceInner() {
   );
 }
 
+// The grant goes in a form body (never the URL) to the Access-protected workspace host.
+async function openDesktop() {
+  const r = await api('/api/workspace/launch', { method: 'POST' });
+  if (!r.ok) { window.alert(r.data?.error || 'Could not open the desktop'); return; }
+  const f = document.createElement('form');
+  f.method = 'POST'; f.action = r.data.action; f.target = '_blank';
+  const i = document.createElement('input');
+  i.type = 'hidden'; i.name = 'grant'; i.value = r.data.grant;
+  f.appendChild(i); document.body.appendChild(f); f.submit(); f.remove();
+}
+
 function StatusPanel({ status, can, busy, lease, setLease, act }) {
   const running = status.state === 'running';
   const transitional = ['starting', 'deallocating', 'stopping'].includes(status.state);
@@ -161,7 +172,7 @@ function StatusPanel({ status, can, busy, lease, setLease, act }) {
           )}
           {running && (
             <>
-              <button disabled title="Desktop launch becomes available after provisioning" className="inline-flex items-center gap-2 px-5 py-2.5 bg-teal-600 text-white rounded-xl text-sm font-semibold disabled:opacity-50">
+              <button disabled={busy} onClick={openDesktop} className="inline-flex items-center gap-2 px-5 py-2.5 bg-teal-600 text-white rounded-xl text-sm font-semibold disabled:opacity-50">
                 <Monitor className="w-4 h-4" /> Open desktop
               </button>
               <button disabled={busy} onClick={() => act('/api/workspace/stop', {}, 'Stop requested.')}

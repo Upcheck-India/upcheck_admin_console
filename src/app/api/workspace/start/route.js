@@ -28,7 +28,7 @@ export async function POST(req) {
   if (verdict.idempotent) return NextResponse.json({ ok: true, state: prev.state });
 
   const expires = new Date(Date.now() + leaseHours * 3600e3);
-  const next = await casState(db, prev, { state: 'starting', leaseExpiresAt: expires, leaseOwner: String(user._id), lastActivityAt: new Date() });
+  const next = await casState(db, prev, { state: 'starting', leaseExpiresAt: expires, leaseOwner: String(user._id), lastActivityAt: new Date(), startedAt: new Date() });
   if (!next) return NextResponse.json({ ok: true, state: 'starting', note: 'another start won' }); // idempotent
   try {
     await startVm();
