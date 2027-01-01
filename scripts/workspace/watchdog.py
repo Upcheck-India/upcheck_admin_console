@@ -8,7 +8,7 @@ Env (/etc/upcheck-workspace/watchdog.env, root 600): ERP_URL, WATCHDOG_TOKEN, AZ
 AZURE_VM_ID, optional INTERVAL_SEC (>=30), STATE_FILE, DRY_RUN=1 (never deallocates; for tests).
 """
 import json, os, sys, time, urllib.parse, urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 
 E = os.environ
 for k in ('ERP_URL', 'WATCHDOG_TOKEN', 'AZURE_VM_ID'):
@@ -81,7 +81,7 @@ def tick():
     if decision == 'deallocate' and az in ('running', 'starting', 'stopped'):
         if DRY: print('DRY_RUN: would deallocate', flush=True)
         else:
-            arm('/deallocate', 'POST'); print(datetime.utcnow().isoformat() + 'Z deallocate requested', flush=True)
+            arm('/deallocate', 'POST'); print(datetime.now(timezone.utc).isoformat(), 'deallocate requested', flush=True)
     return az, decision
 
 if __name__ == '__main__':
