@@ -1,0 +1,20 @@
+#cloud-config
+# Rendered by the operator: replace __TUNNEL_TOKEN_FILE__-style placeholders by writing
+# secrets AFTER boot via the launch/agent env files (never embed secrets in this template).
+package_update: true
+package_upgrade: true
+packages: [xfce4, xfce4-goodies, xrdp, xprintidle, unattended-upgrades, git, build-essential, python3, python3-venv, curl, ca-certificates, docker.io, ufw]
+# Guacamole (official 1.6.0 Docker images, digest-pinned) and cloudflared are installed by
+# scripts/workspace/install-guest.sh after first boot; not from this template.
+write_files:
+  - path: /etc/xrdp/startwm.sh.d-xfce
+    content: "startxfce4\n"
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+runcmd:
+  - [bash, -c, "echo xfce4-session > /etc/skel/.xsession"]
+  - [bash, -c, "sed -i 's/^port=3389/port=tcp:\\/\\/127.0.0.1:3389/' /etc/xrdp/xrdp.ini && systemctl enable --now xrdp"]
+  - [bash, -c, "curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs"]
+  - [bash, -c, "mkdir -p /etc/upcheck-workspace /opt/upcheck-workspace && chmod 700 /etc/upcheck-workspace"]
