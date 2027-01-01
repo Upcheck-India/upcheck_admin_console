@@ -20,8 +20,8 @@ Env files: `/etc/upcheck-workspace/{agent,launch,guac}.env`, `tunnel.token` (roo
 ## ERP env (Vercel, production)
 `WORKSPACE_OIDC_CLIENT_ID`, `WORKSPACE_OIDC_CLIENT_SECRET`, `WORKSPACE_OIDC_REDIRECT_URI=https://erp.upcheck.in/api/workspace/sso/callback`,
 `WORKSPACE_HOST=https://workspace.upcheck.in`, `WORKSPACE_GUAC_KEY`, `WORKSPACE_CRED_KEY`, `WORKSPACE_SERVICE_TOKEN_GUEST`,
-`WORKSPACE_SERVICE_TOKEN_WATCHDOG`, `AZURE_WS_TENANT_ID`, `AZURE_WS_CLIENT_ID`, `AZURE_WS_CLIENT_SECRET`, `AZURE_WS_VM_ID`
-(the `AZURE_WS_*` values come from the **ws-erp-controller** identity, never the deployment identity).
+`WORKSPACE_SERVICE_TOKEN_WATCHDOG`, `AZURE_WS_TENANT_ID`, `AZURE_WS_CLIENT_ID`, `AZURE_WS_CLIENT_CERT_PEM`, `AZURE_WS_VM_ID`
+(the `AZURE_WS_*` values are the **ws-erp-controller** identity with a certificate credential whose private key is generated on the operator host; never the deployment identity, never a client secret).
 
 ## Remaining owner/admin setup (in order)
 1. Identity admin (role `admin`, verified email, 2FA, session signed in with 2FA): `https://accounts.upcheck.in/admin?tab=clients` -> create two **web** (confidential) clients:
@@ -29,7 +29,7 @@ Env files: `/etc/upcheck-workspace/{agent,launch,guac}.env`, `tunnel.token` (roo
    - `Upcheck Workspace Access`: redirect `https://cool-hill-4844.cloudflareaccess.com/cdn-cgi/access/callback`, scopes `openid email`, skip consent on.
    Save each client id/secret (shown once) into `~/.config/upcheck-workspace/identity-clients.env` (600) as
    `WORKSPACE_OIDC_CLIENT_ID`, `WORKSPACE_OIDC_CLIENT_SECRET`, `ACCESS_OIDC_CLIENT_ID`, `ACCESS_OIDC_CLIENT_SECRET`.
-2. Subscription Owner: review and run `scripts/workspace/owner-setup-identities.sh` (custom roles in the workspace RG, assignments on the one VM, ERP controller secret, watchdog managed identity attached to `upcheck-ops-vm`).
+2. Subscription Owner (Azure Cloud Shell is fine): upload the public `erp-controller.crt`, then `ERP_CERT_FILE=erp-controller.crt bash owner-setup-identities.sh`. It creates custom roles in the workspace RG, assigns them on the one VM, registers the certificate on `ws-erp-controller`, and attaches the watchdog managed identity to `upcheck-ops-vm`. It prints only ids (appId, tenant, MI clientId); no secret is produced.
 3. Operator: `scripts/workspace/cloudflare-access-setup.sh`, then `push-vercel-env.sh`, redeploy, install watchdog with `install-watchdog.sh`.
 
 ## Budget gate

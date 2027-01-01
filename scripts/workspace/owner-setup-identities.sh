@@ -3,7 +3,8 @@
 # Review before running. Creates:
 #   role "Upcheck Workspace Power"    : read, instanceView, start, deallocate   (definable in the workspace RG only)
 #   role "Upcheck Workspace Watchdog" : read, instanceView, deallocate (no start)
-#   app/SP ws-erp-controller  -> Power role, assigned on the ONE workspace VM; secret written to runtime-erp.env (600)
+#   app/SP ws-erp-controller  -> Power role, assigned on the ONE workspace VM; credential = the operator's PUBLIC
+#     certificate (ERP_CERT_FILE, e.g. erp-controller.crt). No secret is created, shown, or transferred.
 #   user-assigned identity ws-watchdog-mi (in the workspace RG) -> Watchdog role on the ONE VM,
 #     attached to upcheck-ops-vm (no secret anywhere; the watchdog uses IMDS).
 # Nothing is printed except ids. Nothing is created outside these scopes.
@@ -12,7 +13,6 @@ SUB=01822c9a-42ba-454e-96e0-dc38445cd4f2
 RG=upcheck-dev-workspace
 VM_ID=/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.Compute/virtualMachines/upcheck-dev-workspace-01
 OPS_RG=upcheck-azure-growth-2027; OPS_VM=upcheck-ops-vm
-OUT=~/.config/upcheck-workspace; install -d -m 700 "$OUT"
 az account set --subscription "$SUB"
 RG_SCOPE=/subscriptions/$SUB/resourceGroups/$RG
 
@@ -30,12 +30,12 @@ APP=$(az ad app list --display-name ws-erp-controller --query "[0].appId" -o tsv
 [ -n "$APP" ] || APP=$(az ad app create --display-name ws-erp-controller --sign-in-audience AzureADMyOrg --query appId -o tsv)
 az ad sp show --id "$APP" -o none 2>/dev/null || az ad sp create --id "$APP" -o none
 SP_OID=$(az ad sp show --id "$APP" --query id -o tsv)
-SECRET=$(az ad app credential reset --id "$APP" --display-name "vercel-runtime" --end-date "$(date -u -d '+180 days' +%F)" --query password -o tsv)
+: "${ERP_CERT_FILE:?set ERP_CERT_FILE to the public certificate erp-controller.crt}"
+grep -q 'BEGIN CERTIFICATE' "$ERP_CERT_FILE" && ! grep -q 'PRIVATE KEY' "$ERP_CERT_FILE" || { echo "ERP_CERT_FILE must be a public certificate only"; exit 4; }
+az ad app credential reset --id "$APP" --cert "@$ERP_CERT_FILE" --append -o none
 sleep 20
 az role assignment create --assignee-object-id "$SP_OID" --assignee-principal-type ServicePrincipal --role "Upcheck Workspace Power" --scope "$VM_ID" -o none
-( umask 077; printf 'AZURE_TENANT_ID=%s\nAZURE_CLIENT_ID=%s\nAZURE_CLIENT_SECRET=%s\nAZURE_VM_ID=%s\n' "$(az account show --query tenantId -o tsv)" "$APP" "$SECRET" "$VM_ID" > "$OUT/runtime-erp.env" )
-unset SECRET
-echo "ws-erp-controller appId=$APP -> $OUT/runtime-erp.env"
+echo "ws-erp-controller appId=$APP tenant=$(az account show --query tenantId -o tsv)   (send these two ids to the operator)"
 
 # 2) Watchdog: user-assigned managed identity attached to the ops VM.
 MI_ID=$(az identity create -g "$RG" -n ws-watchdog-mi -l centralindia --query id -o tsv)
@@ -43,7 +43,6 @@ MI_PID=$(az identity show --ids "$MI_ID" --query principalId -o tsv); MI_CID=$(a
 sleep 20
 az role assignment create --assignee-object-id "$MI_PID" --assignee-principal-type ServicePrincipal --role "Upcheck Workspace Watchdog" --scope "$VM_ID" -o none
 az vm identity assign -g "$OPS_RG" -n "$OPS_VM" --identities "$MI_ID" -o none   # adds; does not remove existing identities
-( umask 077; printf 'AZURE_USE_MSI=1\nAZURE_MSI_CLIENT_ID=%s\nAZURE_VM_ID=%s\n' "$MI_CID" "$VM_ID" > "$OUT/runtime-watchdog.env" )
-echo "ws-watchdog-mi clientId=$MI_CID attached to $OPS_VM -> $OUT/runtime-watchdog.env"
+echo "ws-watchdog-mi clientId=$MI_CID attached to $OPS_VM   (send this id to the operator)"
 
 az role assignment list --scope "$VM_ID" --query "[].{role:roleDefinitionName,principal:principalName}" -o table
