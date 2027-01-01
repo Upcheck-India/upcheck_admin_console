@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Upcheck Cloud Workspace watchdog. Runs on the existing operations VM (NOT the workspace).
 // Identity: its own Azure service principal with read/instanceView/deallocate on the ONE VM.
-// Env (from a 600 env file): ERP_URL, WATCHDOG_TOKEN, AZURE_TENANT_ID, AZURE_CLIENT_ID,
-// AZURE_CLIENT_SECRET, AZURE_VM_ID. Optional: STATE_FILE, INTERVAL_SEC (default 60).
+// Env (from a 600 env file): ERP_URL, WATCHDOG_TOKEN, AZURE_VM_ID and either
+//   AZURE_USE_MSI=1 + AZURE_MSI_CLIENT_ID (user-assigned managed identity, preferred: no secret), or
+//   AZURE_TENANT_ID + AZURE_CLIENT_ID + AZURE_CLIENT_SECRET. Optional: STATE_FILE, INTERVAL_SEC (default 60).
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const E = process.env, API = '2024-07-01';
-const need = ['ERP_URL', 'WATCHDOG_TOKEN', 'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_VM_ID'];
+const MSI = E.AZURE_USE_MSI === '1';
+const need = ['ERP_URL', 'WATCHDOG_TOKEN', 'AZURE_VM_ID', ...(MSI ? ['AZURE_MSI_CLIENT_ID'] : ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET'])];
 for (const k of need) if (!E[k]) { console.error(`missing ${k}`); process.exit(2); }
 const STATE_FILE = E.STATE_FILE || '/var/tmp/workspace-watchdog.json';
 const ERP_DOWN_MAX_MS = 60 * 60e3;
@@ -14,6 +16,12 @@ const ERP_DOWN_MAX_MS = 60 * 60e3;
 let tok = { v: null, exp: 0 };
 async function token() {
   if (tok.v && Date.now() < tok.exp - 60e3) return tok.v;
+  if (MSI) {
+    const u = `http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=${encodeURIComponent('https://management.azure.com/')}&client_id=${E.AZURE_MSI_CLIENT_ID}`;
+    const m = await fetch(u, { headers: { Metadata: 'true' }, signal: AbortSignal.timeout(10000) });
+    if (!m.ok) throw new Error(`imds ${m.status}`);
+    const j = await m.json(); tok = { v: j.access_token, exp: Number(j.expires_on) * 1000 }; return tok.v;
+  }
   const r = await fetch(`https://login.microsoftonline.com/${E.AZURE_TENANT_ID}/oauth2/v2.0/token`, {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'client_credentials', client_id: E.AZURE_CLIENT_ID, client_secret: E.AZURE_CLIENT_SECRET, scope: 'https://management.azure.com/.default' }),

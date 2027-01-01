@@ -23,6 +23,15 @@ Env files: `/etc/upcheck-workspace/{agent,launch,guac}.env`, `tunnel.token` (roo
 `WORKSPACE_SERVICE_TOKEN_WATCHDOG`, `AZURE_WS_TENANT_ID`, `AZURE_WS_CLIENT_ID`, `AZURE_WS_CLIENT_SECRET`, `AZURE_WS_VM_ID`
 (the `AZURE_WS_*` values come from the **ws-erp-controller** identity, never the deployment identity).
 
+## Remaining owner/admin setup (in order)
+1. Identity admin (role `admin`, verified email, 2FA, session signed in with 2FA): `https://accounts.upcheck.in/admin?tab=clients` -> create two **web** (confidential) clients:
+   - `Upcheck ERP Workspace`: redirect `https://erp.upcheck.in/api/workspace/sso/callback`, scopes `openid email`, skip consent on, end session on.
+   - `Upcheck Workspace Access`: redirect `https://cool-hill-4844.cloudflareaccess.com/cdn-cgi/access/callback`, scopes `openid email`, skip consent on.
+   Save each client id/secret (shown once) into `~/.config/upcheck-workspace/identity-clients.env` (600) as
+   `WORKSPACE_OIDC_CLIENT_ID`, `WORKSPACE_OIDC_CLIENT_SECRET`, `ACCESS_OIDC_CLIENT_ID`, `ACCESS_OIDC_CLIENT_SECRET`.
+2. Subscription Owner: review and run `scripts/workspace/owner-setup-identities.sh` (custom roles in the workspace RG, assignments on the one VM, ERP controller secret, watchdog managed identity attached to `upcheck-ops-vm`).
+3. Operator: `scripts/workspace/cloudflare-access-setup.sh`, then `push-vercel-env.sh`, redeploy, install watchdog with `install-watchdog.sh`.
+
 ## Budget gate
 Starts are refused unless `workspace_policy` doc `_id: "budget"` has `creditOk: true` and no `halt`. A manager sets it only after reconciling actual credit and charges.
 
