@@ -19,7 +19,7 @@ az network public-ip create -g "$RG" -n "$VM-ip" --sku Standard --allocation-met
 az network nic create -g "$RG" -n "$VM-nic" --vnet-name "$VM-vnet" --subnet ws --public-ip-address "$VM-ip" --network-security-group "$VM-nsg" -o none
 az vm create -g "$RG" -n "$VM" --size "$SIZE" --image "$IMAGE" --nics "$VM-nic" \
   --os-disk-size-gb 512 --storage-sku StandardSSD_LRS --os-disk-name "$VM-os" \
-  --admin-username wsadmin --generate-ssh-keys --authentication-type ssh \
+  --admin-username wsadmin --ssh-key-values "$SSH_PUB" --authentication-type ssh \
   --custom-data "$CLOUD_INIT" --security-type TrustedLaunch --enable-secure-boot true --enable-vtpm true -o none
 az vm deallocate -g "$RG" -n "$VM" -o none
 az vm get-instance-view -g "$RG" -n "$VM" --query "instanceView.statuses[?starts_with(code,'PowerState')].code" -o tsv
