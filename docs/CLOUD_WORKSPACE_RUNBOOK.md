@@ -1,0 +1,32 @@
+# Cloud Workspace runbook
+
+Non-secret identifiers only. Secrets live in the operator's `~/.config/upcheck-workspace/` (mode 600) and in Vercel env.
+
+## Resources
+| Item | Value |
+|---|---|
+| ERP page | https://erp.upcheck.in/console/workspace |
+| Desktop host | https://workspace.upcheck.in (Cloudflare Access app "Upcheck Dev Workspace", team `cool-hill-4844`) |
+| Azure VM | `/subscriptions/01822c9a-42ba-454e-96e0-dc38445cd4f2/resourceGroups/upcheck-dev-workspace/providers/Microsoft.Compute/virtualMachines/upcheck-dev-workspace-01` |
+| Size / disk | Standard_D4as_v5, Central India (regional), 512 GiB StandardSSD_LRS E20, Trusted Launch |
+| Network | NSG default rules only (no Internet inbound); ufw deny incoming; Standard static IPv4 for egress |
+| Tunnel | `upcheck-dev-workspace` (id `bdbe8303-ffe6-4156-b25e-87ea2cfdfd27`), ingress `/launch` -> 127.0.0.1:8090, `/guacamole` -> 127.0.0.1:8080, else 404 |
+| Guacamole | 1.6.0 official images (digests in `/opt/upcheck-workspace/guac-digests.txt`), JSON auth only |
+
+## Guest services (systemd)
+`ws-guacd`, `ws-guacamole`, `ws-tunnel`, `ws-launch` (DynamicUser, loopback), `ws-agent` (root; accounts, sudo group `wssudo`, heartbeat).
+Env files: `/etc/upcheck-workspace/{agent,launch,guac}.env`, `tunnel.token` (root 600).
+
+## ERP env (Vercel, production)
+`WORKSPACE_OIDC_CLIENT_ID`, `WORKSPACE_OIDC_CLIENT_SECRET`, `WORKSPACE_OIDC_REDIRECT_URI=https://erp.upcheck.in/api/workspace/sso/callback`,
+`WORKSPACE_HOST=https://workspace.upcheck.in`, `WORKSPACE_GUAC_KEY`, `WORKSPACE_CRED_KEY`, `WORKSPACE_SERVICE_TOKEN_GUEST`,
+`WORKSPACE_SERVICE_TOKEN_WATCHDOG`, `AZURE_WS_TENANT_ID`, `AZURE_WS_CLIENT_ID`, `AZURE_WS_CLIENT_SECRET`, `AZURE_WS_VM_ID`
+(the `AZURE_WS_*` values come from the **ws-erp-controller** identity, never the deployment identity).
+
+## Budget gate
+Starts are refused unless `workspace_policy` doc `_id: "budget"` has `creditOk: true` and no `halt`. A manager sets it only after reconciling actual credit and charges.
+
+## Revocation / rollback
+- Remove member access in Manage access; the agent locks the account and kills its sessions within ~1 min (pending sync shown until then).
+- Suspected guest compromise: deallocate, rebuild from these scripts, rotate `ws-secrets.env` values, tunnel token and RDP credentials.
+- Rollback: remove the Access allow policy (deny all), deallocate the VM, unset `WORKSPACE_*` in Vercel. Keep the disk until the owners decide.
