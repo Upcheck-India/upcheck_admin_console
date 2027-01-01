@@ -18,7 +18,8 @@ export async function POST(req) {
   const active = await db.collection('workspace_sessions').countDocuments({ expiresAt: { $gt: new Date(now) } });
   let decision = 'none';
   if (['running', 'starting'].includes(st.state)) {
-    const started = st.lastActivityAt ? new Date(st.lastActivityAt).getTime() : (st.lastTickAt ? new Date(st.lastTickAt).getTime() : now);
+    // lastActivityAt is set when the VM became running and refreshed by guest heartbeats with live sessions.
+    const started = st.lastActivityAt ? new Date(st.lastActivityAt).getTime() : now;
     decision = watchdogDecision({
       now, leaseExpiresAt: st.leaseExpiresAt ? new Date(st.leaseExpiresAt).getTime() : null,
       lastActivityAt: started, activeSessions: active, usedMs: st.usedMs || 0,
