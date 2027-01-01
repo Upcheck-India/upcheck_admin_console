@@ -68,3 +68,12 @@ test('linux usernames are stable and safe', () => {
   assert.match(n, /^u[a-z0-9]{12}$/);
   assert.equal(n, W.linuxUsername('65F0A1B2C3D4E5F6A7B8C9D0'));
 });
+
+import { isStrong } from '../src/lib/workspace/oidc.js';
+test('isStrong requires mfa amr and recent auth_time', () => {
+  const now = 1e12, at = Math.floor(now / 1000);
+  assert.equal(isStrong({ amr: ['pwd'], auth_time: at }, { now }).ok, false);
+  assert.equal(isStrong({ amr: ['pwd', 'mfa'] }, { now }).ok, false);
+  assert.equal(isStrong({ amr: ['mfa'], auth_time: at - 4000 }, { now, maxAgeMs: 900e3 }).ok, false);
+  assert.equal(isStrong({ amr: ['pwd', 'mfa'], auth_time: at - 60 }, { now, maxAgeMs: 900e3 }).ok, true);
+});
