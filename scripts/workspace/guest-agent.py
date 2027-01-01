@@ -6,7 +6,7 @@
 Holds only the guest service token: it cannot start, resize or deallocate the VM.
 Config: /etc/upcheck-workspace/agent.env (root:root 600) with ERP_URL, GUEST_TOKEN.
 """
-import json, os, re, subprocess, time, urllib.request
+import hashlib, json, os, re, subprocess, time, urllib.request
 
 ENV = {}
 for line in open('/etc/upcheck-workspace/agent.env'):
@@ -16,10 +16,12 @@ ERP, TOKEN = ENV['ERP_URL'].rstrip('/'), ENV['GUEST_TOKEN']
 GROUP, SUDO_GROUP = 'wsusers', 'wssudo'
 SUDOERS = '/etc/sudoers.d/90-upcheck-workspace'
 NAME_RE = re.compile(r'^u[a-z0-9]{12}$')
+STATE = '/var/lib/upcheck-workspace/applied.json'  # root 600: sha256 of applied credentials only
 
 def call(path, body=None):
     req = urllib.request.Request(ERP + path, data=json.dumps(body).encode() if body is not None else None,
-                                 headers={'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json'},
+                                 headers={'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json',
+                                          'User-Agent': 'upcheck-workspace-agent/1.0'},  # default urllib UA is blocked by the zone's browser integrity check
                                  method='POST' if body is not None else 'GET')
     with urllib.request.urlopen(req, timeout=20) as r:
         return json.loads(r.read())
@@ -42,7 +44,19 @@ def ensure_base():
         if run('visudo', '-cf', tmp).returncode == 0: os.replace(tmp, SUDOERS)
         else: os.remove(tmp)
 
+def load_state():
+    try:
+        with open(STATE) as f: return json.load(f)
+    except Exception: return {}
+
+def save_state(st):
+    os.makedirs(os.path.dirname(STATE), mode=0o700, exist_ok=True)
+    tmp = STATE + '.tmp'
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f: json.dump(st, f)
+    os.replace(tmp, STATE)
+
 def reconcile():
+    st = load_state()
     d = call('/api/workspace/service/desired')
     want = {a['linux']: a for a in d['accounts'] if NAME_RE.match(a['linux'])}
     for name, a in want.items():
@@ -50,7 +64,9 @@ def reconcile():
             run('useradd', '-m', '-s', '/bin/bash', '-G', GROUP, '-c', a['display'][:60], name)
             os.chmod(f'/home/{name}', 0o700)
         run('usermod', '-U', '-e', '', name)
-        run('chpasswd', inp=f"{name}:{a['password']}\n")  # RDP credential; user never sees it
+        h = hashlib.sha256(a['password'].encode()).hexdigest()
+        if st.get(name) != h:  # set only when new or rotated; the user never sees it
+            if run('chpasswd', inp=f"{name}:{a['password']}\n").returncode == 0: st[name] = h
         in_sudo = name in members(SUDO_GROUP)
         if a['sudo'] and not in_sudo: run('gpasswd', '-a', name, SUDO_GROUP)
         if not a['sudo'] and in_sudo:
@@ -58,6 +74,8 @@ def reconcile():
     for name in members(GROUP) - set(want):
         if NAME_RE.match(name):  # revoke: lock, expire, end sessions; keep home
             run('gpasswd', '-d', name, SUDO_GROUP); run('usermod', '-L', '-e', '1', name); run('pkill', '-KILL', '-u', name)
+            st.pop(name, None)
+    save_state(st)
 
 def sessions():
     out = run('loginctl', 'list-sessions', '--no-legend').stdout.splitlines()
