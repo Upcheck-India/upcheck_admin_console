@@ -8,7 +8,7 @@ import http from 'node:http';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 const E = process.env;
-for (const k of ['ERP_URL', 'GUEST_TOKEN', 'CF_TEAM_DOMAIN', 'CF_AUD']) if (!E[k]) { console.error('missing', k); process.exit(2); }
+for (const k of ['ERP_URL', 'GUEST_TOKEN', 'CF_TEAM_DOMAIN', 'CF_AUD', 'WORKSPACE_HOSTNAME']) if (!E[k]) { console.error('missing', k); process.exit(2); }
 const GUAC = E.GUAC_URL || 'http://127.0.0.1:8080/guacamole';
 const ISS = `https://${E.CF_TEAM_DOMAIN}`;
 const JWKS = createRemoteJWKSet(new URL(`${ISS}/cdn-cgi/access/certs`));
@@ -27,7 +27,15 @@ http.createServer(async (req, res) => {
     if (!jwt) return fail(res, 401, 'Not signed in.');
     const { payload } = await jwtVerify(String(jwt), JWKS, { issuer: ISS, audience: E.CF_AUD });
     // Access identity from the Upcheck Identity OIDC IdP: subject is in the upstream identity.
-    const accessSub = payload.oidc_fields?.sub || payload.custom?.sub || null;
+    let accessSub = payload.oidc_fields?.sub || payload.custom?.sub || null;
+    if (!accessSub) {
+      // Upstream IdP claims are exposed via Access get-identity (same host, same Access cookie).
+      const cookie = String(req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith('CF_Authorization='));
+      if (cookie) {
+        const gi = await fetch(`https://${E.WORKSPACE_HOSTNAME}/cdn-cgi/access/get-identity`, { headers: { cookie }, signal: AbortSignal.timeout(10000) });
+        if (gi.ok) { const id = await gi.json(); if (id.email === payload.email) accessSub = id.oidc_fields?.sub || null; }
+      }
+    }
     if (!accessSub) return fail(res, 403, 'Identity not recognised.');
     const grant = (await body(req)).get('grant');
     if (!grant || grant.length > 100) return fail(res, 400, 'Launch link missing or expired.');

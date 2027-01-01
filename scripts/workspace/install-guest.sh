@@ -50,8 +50,12 @@ Restart=always
 WantedBy=multi-user.target
 UNIT
 
-# Guest agent (accounts/sudo/heartbeat) and launch service; code copied to /opt/upcheck-workspace.
-cd /opt/upcheck-workspace && [ -f package.json ] || { npm init -y >/dev/null; npm install --no-audit --no-fund jose@6; }
+# Guest agent (root-only, /opt/upcheck-workspace) and launch service (unprivileged DynamicUser,
+# world-readable code dir without secrets, /opt/upcheck-workspace-launch).
+install -d -m 755 /opt/upcheck-workspace-launch
+install -m 644 /opt/upcheck-workspace/launch-service.mjs /opt/upcheck-workspace-launch/launch-service.mjs
+cd /opt/upcheck-workspace-launch && [ -d node_modules/jose ] || { npm init -y >/dev/null; npm install --no-audit --no-fund jose@6; }
+chmod -R a+rX /opt/upcheck-workspace-launch
 cat > /etc/systemd/system/ws-agent.service <<'UNIT'
 [Service]
 ExecStart=/usr/bin/python3 /opt/upcheck-workspace/guest-agent.py
@@ -62,8 +66,11 @@ UNIT
 cat > /etc/systemd/system/ws-launch.service <<'UNIT'
 [Service]
 EnvironmentFile=/etc/upcheck-workspace/launch.env
-ExecStart=/usr/bin/node /opt/upcheck-workspace/launch-service.mjs
-WorkingDirectory=/opt/upcheck-workspace
+ExecStart=/usr/bin/node /opt/upcheck-workspace-launch/launch-service.mjs
+WorkingDirectory=/opt/upcheck-workspace-launch
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
 DynamicUser=yes
 Restart=always
 [Install]
