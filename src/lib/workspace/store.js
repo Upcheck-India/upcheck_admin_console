@@ -91,10 +91,24 @@ export async function reconcile(db, azureState, now = Date.now()) {
     const last = prev.lastTickAt ? new Date(prev.lastTickAt).getTime() : null;
     const billed = last && (ALLOCATED.has(azureState) || ALLOCATED.has(prev.azureState));
     const usedMs = (prev.usedMs || 0) + (billed ? Math.max(0, now - last) : 0);
+    const booting = prev.state === 'starting' && azureState === 'deallocated' && prev.startedAt && now - new Date(prev.startedAt).getTime() < 5 * 60e3;
+    if (booting) return prev; // Azure may lag right after the start call
     const state = azureState === 'unknown' ? prev.state : azureState === 'deallocated' ? 'stopped' : azureState;
     const next = await casState(db, prev, { usedMs, lastTickAt: new Date(now), azureState, state,
       ...(azureState === 'deallocated' ? { leaseExpiresAt: null } : {}) });
     if (next) return next;
   }
   return getState(db);
+}
+
+// Service-to-service auth (guest agent / watchdog). Tokens live only in ERP env
+// and on the respective machine; they cannot start, resize or deallocate the VM.
+import { safeEqual } from './guac';
+export function requireService(req, which) {
+  const env = which === 'guest' ? process.env.WORKSPACE_SERVICE_TOKEN_GUEST : process.env.WORKSPACE_SERVICE_TOKEN_WATCHDOG;
+  const got = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
+  if (!env || env.length < 32 || !got || !safeEqual(got, env)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  return null;
 }

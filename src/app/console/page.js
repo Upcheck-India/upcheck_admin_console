@@ -37,7 +37,8 @@ import {
   PartyPopper,
   Video,
   MessageCircle,
-  CalendarClock
+  CalendarClock,
+  Cloud
 } from 'lucide-react';
 import AvatarWithStatus from '../../components/AvatarWithStatus';
 import useHeartbeat from '../../hooks/useHeartbeat';
@@ -161,6 +162,14 @@ const AdminLandingPage = () => {
   }, []);
 
   const modules = [
+    {
+      title: "Cloud Workspace",
+      description: "On-demand shared Ubuntu desktop for development",
+      icon: <Cloud className="w-6 h-6 text-white" />,
+      link: "/console/workspace",
+      gradient: "from-blue-400 via-teal-500 to-green-400",
+      bgLight: "bg-teal-50"
+    },
     {
       title: "Human Resource",
       description: "Manage users, roles, and permissions",
