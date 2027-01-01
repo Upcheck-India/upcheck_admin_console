@@ -15,6 +15,7 @@ Non-secret identifiers only. Secrets live in the operator's `~/.config/upcheck-w
 
 ## Guest services (systemd)
 `ws-guacd`, `ws-guacamole`, `ws-tunnel`, `ws-launch` (DynamicUser, loopback), `ws-agent` (root; accounts, sudo group `wssudo`, heartbeat).
+Watchdog on `upcheck-ops-vm`: `ws-watchdog` (python3 stdlib, user-assigned managed identity `ws-watchdog-mi`, `/etc/upcheck-workspace/watchdog.env`).
 Env files: `/etc/upcheck-workspace/{agent,launch,guac}.env`, `tunnel.token` (root 600).
 
 ## ERP env (Vercel, production)
