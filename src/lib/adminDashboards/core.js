@@ -13,7 +13,30 @@ export const DASHBOARDS = [
     name: 'Neerani',
     description: 'Downloads, users, farms and daily activity for the Neerani farming app.',
   },
+  // Community management is split in two so the powerful part can be granted
+  // far more narrowly than the day-to-day part. `allowedRoles` is enforced
+  // whatever the grants say: an Intern can never resolve to a level here, and
+  // the power controls are Admin (or Console admin) only. `levels` limits what
+  // a grant may carry.
+  //   community        read  = view overview, reports, users, audit, service status
+  //                    write = moderate (resolve reports, warn/suspend/ban, verified posts)
+  //   community-power  write = pause/resume/reconcile the service (and its Azure resources)
+  {
+    id: 'community',
+    name: 'Community',
+    description: 'Moderation queue, community users, verified posts and audit log for the Neerani Community.',
+    allowedRoles: ['Admin', 'Member'],
+  },
+  {
+    id: 'community-power',
+    name: 'Community power controls',
+    description: 'Pause and resume the Neerani Community service. Needs Community access as well.',
+    allowedRoles: ['Admin'],
+    levels: ['write'],
+  },
 ];
+
+const dashboardDef = (id) => DASHBOARDS.find((d) => d.id === id);
 
 export const LEVELS = ['read', 'write'];
 const RANK = { none: 0, read: 1, write: 2 };
@@ -38,6 +61,8 @@ export function resolveLevel({ user, teamIds = [], grants = [], dashboardId }) {
   if (isConsoleAdmin(user)) return 'write';
   const uid = String(user._id);
   const role = String(user.role || '').toLowerCase();
+  const allowed = dashboardDef(dashboardId)?.allowedRoles;
+  if (allowed && !allowed.some((r) => r.toLowerCase() === role)) return 'none';
   const teams = new Set(teamIds.map(String));
   let best = 'none';
   for (const g of grants) {
@@ -61,9 +86,12 @@ export function parseGrantInput(body) {
   if (!SUBJECT_TYPES.includes(subjectType)) return { error: 'subjectType must be user, role or team' };
   if (!subjectId || subjectId.length > 100) return { error: 'subjectId is required' };
   if (!LEVELS.includes(level)) return { error: 'level must be read or write' };
+  const def = dashboardDef(dashboardId);
+  if (def.levels && !def.levels.includes(level)) return { error: `${def.name} only takes a ${def.levels.join(' / ')} grant` };
   if (subjectType === 'role') {
     const role = GRANTABLE_ROLES.find((r) => r.toLowerCase() === subjectId.toLowerCase());
     if (!role) return { error: 'Console admin always has access; grant Admin, Member or Intern' };
+    if (def.allowedRoles && !def.allowedRoles.includes(role)) return { error: `${role} cannot be granted ${def.name}` };
     return { value: { dashboardId, subjectType, subjectId: role, level } };
   }
   return { value: { dashboardId, subjectType, subjectId, level } };

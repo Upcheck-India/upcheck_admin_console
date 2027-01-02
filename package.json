@@ -10,6 +10,7 @@
     "lint": "next lint",
     "test:recurrence": "node scripts/test-recurrence.js",
     "test:admin-dashboards": "node --test scripts/test-admin-dashboards.js",
+    "test:community-admin": "node --test scripts/test-community-admin.js",
     "test:permissions": "node --test scripts/test-permissions-response.js"
   },
   "dependencies": {
