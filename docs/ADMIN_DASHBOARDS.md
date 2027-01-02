@@ -62,3 +62,8 @@ Never put `NEERANI_ADMIN_KEY` in a `NEXT_PUBLIC_` variable or in the app.
 
 `npm run test:admin-dashboards` covers access resolution, the allowlist,
 redaction and the sudo code logic.
+
+## Community
+
+Community moderation and the service power controls are two more dashboards
+(`community`, `community-power`). See [community-admin.md](./community-admin.md).
