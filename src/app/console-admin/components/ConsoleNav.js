@@ -36,6 +36,12 @@ const ConsoleNav = () => {
       icon: <Users size={18} />,
       roles: ['admin']
     },
+    {
+      name: 'Community',
+      href: '/console-admin/community',
+      icon: <MessageSquare size={18} />,
+      roles: ['admin', 'console_admin']
+    },
     { 
       name: 'Templates', 
       href: '/console-admin/templates',
